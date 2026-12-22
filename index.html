@@ -1811,6 +1811,29 @@
     out.maxMonth = Math.max.apply(null, out.months.map(function (m) { return m.a; }).concat([1]));
     return out;
   }
+  // What came in over a stretch of time, from your all-time total at the start and now
+  function refCameIn(RF) {
+    var now = Date.now(), d = new Date(), tot = (RF.totals || []).slice().sort(function (a, b) { return a.t - b.t; });
+    var pays = (RF.pays || []).slice().sort(function (a, b) { return b.t - a.t; }), since0 = RF.trackSince || (tot[0] && tot[0].t) || RF.at || now;
+    var mStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime(), lmStart = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime();
+    var fmt = function (t) { return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+    function at(t) { var v = null; tot.forEach(function (x) { if (x.t <= t) v = x.v; }); return v; }
+    function sumPays(a, b) { return pays.filter(function (x) { return x.t > a && x.t <= b; }).reduce(function (s, x) { return s + x.a; }, 0); }
+    function range(a, b, label) {
+      var endV = b >= now ? (RF.payout && RF.payout.lifetime) : at(b), startV = at(a);
+      if (startV != null && endV != null) return { label: label, a: Math.max(0, endV - startV) };
+      return { label: label, a: sumPays(a, b), since: since0 > a ? fmt(since0) : "" };
+    }
+    var rows = [
+      range(now - 86400000, now, "last 24 hours"),
+      range(now - 7 * 86400000, now, "last 7 days"),
+      { label: "last 30 days, from Skool", a: (RF.payout && RF.payout.last30) || 0 },
+      range(mStart, now, "this month"),
+      range(lmStart, mStart, "last month")
+    ];
+    if (since0 > mStart) rows[4] = { label: "last month", a: null, since: fmt(since0) };
+    return { rows: rows, recent: pays.slice(0, 8) };
+  }
   function money(c) { var d = (Number(c) || 0) / 100; return "$" + (d % 1 ? d.toFixed(2) : String(d)); }
   function consentCard() {
     return '<div class="panel consent"><h2 style="margin-top:0">&#128200; Turn on your analytics</h2>' +
@@ -2091,6 +2114,15 @@
         '<div class="stat"><b>' + money(RF.payout.last30) + '</b><span>earned, last 30 days</span></div>' +
         '<div class="stat"><b>' + money(RF.payout.payable) + '</b><span>ready to pay out</span></div>' +
         '<div class="stat"><b>' + money(RF.payout.pending) + '</b><span>on the way</span></div></div>';
+      // What came in, by stretch of time (not what was paid out to your bank)
+      var CI = refCameIn(RF);
+      rh += '<h3 class="rsub">What came in</h3><div class="stat-row">' + CI.rows.map(function (r) {
+        return '<div class="stat"><b>' + (r.a == null ? "Not yet" : money(r.a)) + '</b><span>' + esc(r.label) + (r.since ? " \u00b7 counting since " + esc(r.since) : "") + "</span></div>";
+      }).join("") + "</div>" +
+      (CI.recent.length ? '<div class="panel" style="padding:8px 14px"><table class="gtable"><thead><tr><th>When</th><th>Who</th><th>From</th><th class="n">Amount</th></tr></thead><tbody>' + CI.recent.map(function (x) {
+        return "<tr><td>" + esc(new Date(x.t).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + "</td><td>" + esc(x.n || "Someone") + "</td><td>" + esc(x.g || "") + '</td><td class="n">' + money(x.a) + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : "") +
+      '<p class="hint">This is money that came in from your referrals, before it\u2019s paid out to you. Skool doesn\u2019t share dates, so She Posts notices each one when your totals go up. It checks every few hours, so the newest one can take a little while to show.</p>';
       // Monthly referral income, learned from real payments over time
       var MI = refMonthly(RF);
       rh += '<h3 class="rsub">Your monthly referral income</h3>' +
